@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>入庫ナビ</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#222}
+  header{background:#1f4e79;color:#fff;padding:14px;font-size:20px;font-weight:bold;text-align:center}
+  .box{background:#fff;margin:12px;padding:14px;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+  input,select,textarea{width:100%;font-size:18px;padding:10px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}
+  button{width:100%;font-size:18px;padding:12px;margin-top:8px;border:none;border-radius:8px;color:#fff;background:#1f4e79}
+  button.red{background:#c62828}
+  button.gray{background:#777}
+  table{width:100%;border-collapse:collapse;margin-top:8px;font-size:16px}
+  th,td{border:1px solid #ccc;padding:8px;text-align:center}
+  th{background:#e3ecf5}
+  .ok{color:#2e7d32;font-weight:bold}
+  .ng{color:#c62828;font-weight:bold}
+  #reader{width:100%;margin-top:8px}
+  .msg{margin-top:8px;font-weight:bold}
+  label{display:block;margin-top:8px;font-weight:bold}
+</style>
+</head>
+<body>
+<header>📦 入庫ナビ</header>
+
+<div class="box">
+  <label>指示書番号（バーコード）</label>
+  <input id="no" placeholder="スキャンまたは入力" autofocus>
+  <button onclick="search()">🔍 検索</button>
+  <button class="gray" onclick="startCam()">📷 カメラで読み取る</button>
+  <div id="reader"></div>
+  <div id="msg" class="msg"></div>
+</div>
+
+<div class="box" id="resultBox" style="display:none">
+  <div><b>指示書番号：</b><span id="resNo"></span></div>
+  <table>
+    <thead><tr><th>選択</th><th>行番</th><th>検査日</th><th>状況</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <label>担当者</label>
+  <input id="user" placeholder="名前を入力">
+  <label>メモ（任意）</label>
+  <textarea id="memo" rows="2"></textarea>
+  <button class="red" onclick="record()">⚠ 選択した行番を「未入庫」として事務所へ共有</button>
+</div>
+
+<script>
+// ▼ 後で Apps Script のURLに置き換えます
+const API_URL = "ここにAppsScriptのURL";
+
+let cam = null;
+
+document.getElementById("no").addEventListener("keydown", e => {
+  if (e.key === "Enter") search();
+});
+
+function setMsg(t, cls){ const m=document.getElementById("msg"); m.textContent=t; m.className="msg "+(cls||""); }
+
+async function search(){
+  const no = document.getElementById("no").value.trim();
+  if(!no){ setMsg("指示書番号を入力してください","ng"); return; }
+  setMsg("検索中…");
+  try{
+    const r = await fetch(API_URL+"?action=search&no="+encodeURIComponent(no));
+    const d = await r.json();
+    if(!d.rows || d.rows.length===0){
+      setMsg("該当データがありません","ng");
+      document.getElementById("resultBox").style.display="none";
+      return;
+    }
+    setMsg("");
+    document.getElementById("resNo").textContent = no;
+    document.getElementById("rows").innerHTML = d.rows.map(x=>`
+      <tr>
+        <td><input type="checkbox" class="chk" value="${x.line}" ${x.status==="未完"?"checked":""} style="width:24px;height:24px"></td>
+        <td>${x.line}</td>
+        <td>${x.date||"－"}</td>
+        <td class="${x.status==="完納"?"ok":"ng"}">${x.status==="完納"?"✅ 完納":"❌ 未完"}</td>
+      </tr>`).join("");
+    document.getElementById("resultBox").style.display="block";
+    document.getElementById("user").value = localStorage.getItem("user")||"";
+  }catch(e){ setMsg("通信エラー：URL設定を確認してください","ng"); }
+}
+
+async function record(){
+  const no = document.getElementById("resNo").textContent;
+  const lines = [...document.querySelectorAll(".chk:checked")].map(c=>c.value);
+  const user = document.getElementById("user").value.trim();
+  const memo = document.getElementById("memo").value.trim();
+  if(lines.length===0){ alert("行番を選択してください"); return; }
+  if(!user){ alert("担当者を入力してください"); return; }
+  localStorage.setItem("user", user);
+  if(!confirm(`行番 ${lines.join(", ")} を未入庫として共有しますか？`)) return;
+  try{
+    const q = `?action=record&no=${encodeURIComponent(no)}&lines=${encodeURIComponent(lines.join(","))}&user=${encodeURIComponent(user)}&memo=${encodeURIComponent(memo)}`;
+    const r = await fetch(API_URL+q);
+    const d = await r.json();
+    if(d.ok){ alert("事務所へ共有しました ✅"); document.getElementById("memo").value=""; }
+    else alert("登録に失敗しました");
+  }catch(e){ alert("通信エラー"); }
+}
+
+function startCam(){
+  if(cam){ cam.stop().then(()=>{cam=null;document.getElementById("reader").innerHTML="";}); return; }
+  cam = new Html5Qrcode("reader");
+  cam.start({facingMode:"environment"},{fps:10,qrbox:{width:280,height:120}},
+    text=>{
+      document.getElementById("no").value=text;
+      cam.stop().then(()=>{cam=null;document.getElementById("reader").innerHTML="";});
+      search();
+    }).catch(()=>setMsg("カメラを起動できません","ng"));
+}
+</script>
+</body>
+</html>
