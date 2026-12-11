@@ -9,7 +9,7 @@
   body{font-family:sans-serif;margin:0;background:#f4f6f8;color:#222}
   header{background:#1f4e79;color:#fff;padding:14px;font-size:20px;font-weight:bold;text-align:center}
   .box{background:#fff;margin:12px;padding:14px;border-radius:10px;box-shadow:0 1px 4px rgba(0,0,0,.1)}
-  input,select,textarea{width:100%;font-size:18px;padding:10px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}
+  input,select{width:100%;font-size:18px;padding:10px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px;background:#fff}
   button{width:100%;font-size:18px;padding:12px;margin-top:8px;border:none;border-radius:8px;color:#fff;background:#1f4e79}
   button.red{background:#c62828}
   button.gray{background:#777}
@@ -20,7 +20,7 @@
   .ng{color:#c62828;font-weight:bold}
   #reader{width:100%;margin-top:8px}
   .msg{margin-top:8px;font-weight:bold}
-  label{display:block;margin-top:8px;font-weight:bold}
+  label{display:block;margin-top:10px;font-weight:bold}
 </style>
 </head>
 <body>
@@ -42,15 +42,12 @@
     <tbody id="rows"></tbody>
   </table>
 
-  <label>担当者</label>
-  <input id="user" placeholder="名前を入力">
-  <label>メモ（任意）</label>
-  <textarea id="memo" rows="2"></textarea>
-  <button class="red" onclick="record()">⚠ 選択した行番を「未入庫」として事務所へ共有</button>
+  <label>内容を選択</label>
+  <select id="memo"><option value="">読み込み中…</option></select>
+  <button class="red" onclick="record()">⚠ 選択した行番を事務所へ共有</button>
 </div>
 
 <script>
-// ▼ 後で Apps Script のURLに置き換えます
 const API_URL = "https://script.google.com/macros/s/AKfycbyqJ7cjyIda1lBQnH2wfezXfYbdnYEPbhxNt4DinfDPBsXklqKjYi6GQejJkaassMLAKQ/exec";
 
 let cam = null;
@@ -60,6 +57,21 @@ document.getElementById("no").addEventListener("keydown", e => {
 });
 
 function setMsg(t, cls){ const m=document.getElementById("msg"); m.textContent=t; m.className="msg "+(cls||""); }
+
+// メモの選択肢を読み込む
+async function loadMemos(){
+  const sel = document.getElementById("memo");
+  try{
+    const r = await fetch(API_URL+"?action=memos");
+    const d = await r.json();
+    const list = d.list || [];
+    sel.innerHTML = '<option value="">選択してください</option>' +
+      list.map(x=>`<option value="${x}">${x}</option>`).join("");
+  }catch(e){
+    sel.innerHTML = '<option value="">選択肢を読み込めません</option>';
+  }
+}
+loadMemos();
 
 async function search(){
   const no = document.getElementById("no").value.trim();
@@ -83,21 +95,18 @@ async function search(){
         <td class="${x.status==="完納"?"ok":"ng"}">${x.status==="完納"?"✅ 完納":"❌ 未完"}</td>
       </tr>`).join("");
     document.getElementById("resultBox").style.display="block";
-    document.getElementById("user").value = localStorage.getItem("user")||"";
   }catch(e){ setMsg("通信エラー：URL設定を確認してください","ng"); }
 }
 
 async function record(){
   const no = document.getElementById("resNo").textContent;
   const lines = [...document.querySelectorAll(".chk:checked")].map(c=>c.value);
-  const user = document.getElementById("user").value.trim();
-  const memo = document.getElementById("memo").value.trim();
+  const memo = document.getElementById("memo").value;
   if(lines.length===0){ alert("行番を選択してください"); return; }
-  if(!user){ alert("担当者を入力してください"); return; }
-  localStorage.setItem("user", user);
-  if(!confirm(`行番 ${lines.join(", ")} を未入庫として共有しますか？`)) return;
+  if(!memo){ alert("内容を選択してください"); return; }
+  if(!confirm(`行番 ${lines.join(", ")} を「${memo}」として共有しますか？`)) return;
   try{
-    const q = `?action=record&no=${encodeURIComponent(no)}&lines=${encodeURIComponent(lines.join(","))}&user=${encodeURIComponent(user)}&memo=${encodeURIComponent(memo)}`;
+    const q = `?action=record&no=${encodeURIComponent(no)}&lines=${encodeURIComponent(lines.join(","))}&memo=${encodeURIComponent(memo)}`;
     const r = await fetch(API_URL+q);
     const d = await r.json();
     if(d.ok){ alert("事務所へ共有しました ✅"); document.getElementById("memo").value=""; }
